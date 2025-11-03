@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shooter 2D - Il Tuo Gioco con Pistole!</title>
+    <style>
+        body { margin: 0; padding: 10px; background: #0a0a0a; color: #0f0; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; }
+        canvas { border: 3px solid #0f0; background: #000; image-rendering: pixelated; cursor: crosshair; }
+        #ui { margin: 10px 0; font-size: 18px; text-shadow: 0 0 5px #0f0; }
+        #controls { margin-top: 10px; font-size: 14px; opacity: 0.8; color: #0f0; }
+        button { padding: 10px 20px; background: #004400; color: #0f0; border: 2px solid #0f0; border-radius: 5px; cursor: pointer; margin: 5px; font-family: 'Courier New'; }
+        button:hover { background: #006600; }
+        .game-over { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; color: #f00; font-size: 48px; text-align: center; }
+    </style>
+</head>
+<body>
+    <h1 style="color:#0f0; text-shadow: 0 0 10px #0f0;">PISTOLERO 2D</h1>
+    <div id="ui">
+        <span>Vita: <span id="health">100</span> | Munizioni: <span id="ammo">30</span> | Score: <span id="score">0</span> | High Score: <span id="highScore">0</span></span><br>
+        <span>Skin: <span id="skinName">Soldato</span> | [1-5] Cambia | [R] Ricarica | [SPAZIO/CLICK] Spara</span>
+    </div>
+    <canvas id="gameCanvas" width="1000" height="600"></canvas>
+    <div id="controls">
+        WASD / Frecce: Muoviti | SPAZIO o CLICK: Spara | R: Ricarica | 1-5: Skin
+    </div>
+    <button onclick="resetGame()">NUOVA PARTITA</button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const WORLD_SIZE = 2000;
+        const UI = {
+            health: document.getElementById('health'),
+            ammo: document.getElementById('ammo'),
+            score: document.getElementById('score'),
+            highScore: document.getElementById('highScore'),
+            skinName: document.getElementById('skinName')
+        };
+
+        let gameState = {
+            player: { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2, size: 15, speed: 4, angle: 0, health: 100, maxHealth: 100, ammo: 30, maxAmmo: 30, skin: 0 },
+            camera: { x: 0, y: 0 },
+            bullets: [],
+            enemies: [],
+            ammoPacks: [],
+            particles: [],
+            score: 0,
+            time: 0,
+            highScore: localStorage.getItem('shooterHighScore') || 0,
+            keys: {},
+            mouse: { x: 0, y: 0 },
+            gameOver: false,
+            lastTime: 0
+        };
+
+        const SKINS = [
+            { name: 'Soldato', draw: drawSoldier },
+            { name: 'Ninja', draw: drawNinja },
+            { name: 'Robot', draw: drawRobot },
+            { name: 'Alieno', draw: drawAlien },
+            { name: 'Cowboy', draw: drawCowboy }
+        ];
+
+        function drawSoldier(ctx, x, y, size, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#228B22'; ctx.fillRect(-size*0.6, -size*0.8, size*1.2, size*1.6);
+            ctx.fillStyle = '#8B4513'; ctx.beginPath(); ctx.arc(0, -size*0.4, size*0.5, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#000'; ctx.fillRect(size*0.4, -size*0.8, size*0.3, size*0.4);
+            ctx.restore();
+        }
+
+        function drawNinja(ctx, x, y, size, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#000'; ctx.fillRect(-size*0.6, -size*0.8, size*1.2, size*1.6);
+            ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -size*0.4, size*0.4, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#f00'; ctx.fillRect(-size*0.3, -size*0.5, size*0.6, size*0.2);
+            ctx.restore();
+        }
+
+        function drawRobot(ctx, x, y, size, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#555'; ctx.fillRect(-size*0.7, -size*0.9, size*1.4, size*1.8);
+            ctx.fillStyle = '#aaa'; ctx.beginPath(); ctx.arc(0, -size*0.4, size*0.5, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#0ff'; ctx.fillRect(-size*0.2, -size*0.5, size*0.4, size*0.15);
+            ctx.restore();
+        }
+
+        function drawAlien(ctx, x, y, size, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#32CD32'; ctx.beginPath(); ctx.ellipse(0, 0, size*0.8, size*1.2, 0, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(-size*0.3, -size*0.3, size*0.2, 0, Math.PI*2); ctx.arc(size*0.3, -size*0.3, size*0.2, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawCowboy(ctx, x, y, size, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#8B4513'; ctx.fillRect(-size*0.6, -size*0.8, size*1.2, size*1.6);
+            ctx.fillStyle = '#FFD700'; ctx.beginPath(); ctx.arc(0, -size*0.4, size*0.5, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#000'; ctx.fillRect(-size*0.7, -size*1.1, size*1.4, size*0.3);
+            ctx.restore();
+        }
+
+        function init() {
+            gameState.enemies = [];
+            gameState.ammoPacks = [];
+            gameState.bullets = [];
+            gameState.particles = [];
+            for(let i = 0; i < 15; i++) {
+                spawnEnemy();
+            }
+            for(let i = 0; i < 8; i++) {
+                gameState.ammoPacks.push({
+                    x: Math.random() * WORLD_SIZE, y: Math.random() * WORLD_SIZE, size: 12
+                });
+            }
+            gameState.gameOver = false;
+            UI.highScore.textContent = gameState.highScore;
+        }
+
+        function spawnEnemy() {
+            const size = 15 + Math.random() * 15;
+            gameState.enemies.push({
+                x: Math.random() * WORLD_SIZE, y: Math.random() * WORLD_SIZE,
+                size, health: size, maxHealth: size, speed: 1.5 + Math.random(),
+                angle: 0, shootTimer: 0, color: `hsl(${Math.random()*60}, 70%, 40%)`
+            });
+        }
+
+        function shoot(fromX, fromY, angle, isPlayer = false) {
+            if (!isPlayer && gameState.player.ammo <= 0) return;
+            if (!isPlayer) gameState.player.ammo--;
+            UI.ammo.textContent = gameState.player.ammo;
+
+            gameState.bullets.push({
+                x: fromX, y: fromY, vx: Math.cos(angle) * 12, vy: Math.sin(angle) * 12,
+                size: isPlayer ? 4 : 3, color: isPlayer ? '#ff0' : '#f44', life: 60, isPlayer
+            });
+            createParticles(fromX, fromY, isPlayer ? '#ff0' : '#f44', 5);
+        }
+
+        function update(delta) {
+            if (gameState.gameOver) return;
+
+            gameState.time += delta / 1000;
+
+            // Movimento player
+            let dx = 0, dy = 0;
+            if (gameState.keys['KeyW'] || gameState.keys['ArrowUp']) dy -= 1;
+            if (gameState.keys['KeyS'] || gameState.keys['ArrowDown']) dy += 1;
+            if (gameState.keys['KeyA'] || gameState.keys['ArrowLeft']) dx -= 1;
+            if (gameState.keys['KeyD'] || gameState.keys['ArrowRight']) dx += 1;
+            if (dx || dy) {
+                const len = Math.hypot(dx, dy);
+                gameState.player.x += (dx / len) * gameState.player.speed;
+                gameState.player.y += (dy / len) * gameState.player.speed;
+            }
+            gameState.player.x = Math.max(20, Math.min(WORLD_SIZE - 20, gameState.player.x));
+            gameState.player.y = Math.max(20, Math.min(WORLD_SIZE - 20, gameState.player.y));
+
+            // Angolo verso mouse
+            const mx = (gameState.mouse.x / canvas.clientWidth) * canvas.width;
+            const my = (gameState.mouse.y / canvas.clientHeight) * canvas.height;
+            const worldMouseX = gameState.camera.x + mx / getZoom();
+            const worldMouseY = gameState.camera.y + my / getZoom();
+            gameState.player.angle = Math.atan2(worldMouseY - gameState.player.y, worldMouseX - gameState.player.x);
+
+            // Sparo player
+            if ((gameState.keys['Space'] || gameState.mouse.down) && gameState.player.ammo > 0 && !gameState.shootCooldown) {
+                shoot(gameState.player.x + Math.cos(gameState.player.angle) * 20, gameState.player.y + Math.sin(gameState.player.angle) * 20, gameState.player.angle, true);
+                gameState.shootCooldown = true;
+                setTimeout(() => gameState.shootCooldown = false, 150);
+            }
+
+            // Ricarica
+            if (gameState.keys['KeyR'] && gameState.player.ammo < gameState.player.maxAmmo) {
+                gameState.player.ammo = gameState.player.maxAmmo;
+                UI.ammo.textContent = gameState.player.ammo;
+            }
+
+            // Nemici
+            gameState.enemies.forEach(e => {
+                const dx = gameState.player.x - e.x;
+                const dy = gameState.player.y - e.y;
+                const dist = Math.hypot(dx, dy);
+                e.angle = Math.atan2(dy, dx);
+                if (dist > 50) {
+                    e.x += Math.cos(e.angle) * e.speed;
+                    e.y += Math.sin(e.angle) * e.speed;
+                }
+                e.shootTimer -= delta;
+                if (e.shootTimer <= 0 && dist < 400) {
+                    shoot(e.x + Math.cos(e.angle) * 20, e.y + Math.sin(e.angle) * 20, e.angle, false);
+                    e.shootTimer = 1000 + Math.random() * 2000;
+                }
+            });
+
+            // Proiettili
+            gameState.bullets = gameState.bullets.filter(b => {
+                b.x += b.vx; b.y += b.vy; b.life--;
+                if (b.x < 0 || b.x > WORLD_SIZE || b.y < 0 || b.y > WORLD_SIZE || b.life <= 0) return false;
+
+                // Colpisci nemici
+                if (b.isPlayer) {
+                    for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+                        const e = gameState.enemies[i];
+                        if (Math.hypot(b.x - e.x, b.y - e.y) < e.size + b.size) {
+                            e.health -= 25;
+                            createParticles(b.x, b.y, '#f00', 8);
+                            if (e.health <= 0) {
+                                gameState.score += Math.floor(e.maxHealth);
+                                UI.score.textContent = gameState.score;
+                                createParticles(e.x, e.y, e.color, 20);
+                                gameState.enemies.splice(i, 1);
+                                spawnEnemy();
+                            }
+                            return false;
+                        }
+                    }
+                } else {
+                    // Colpisci player
+                    if (Math.hypot(b.x - gameState.player.x, b.y - gameState.player.y) < gameState.player.size + b.size) {
+                        gameState.player.health -= 10;
+                        UI.health.textContent = gameState.player.health;
+                        createParticles(b.x, b.y, '#f00', 6);
+                        if (gameState.player.health <= 0) gameOver();
+                        return false;
+                    }
+                }
+                return true;
+            });
+
+            // Ammo packs
+            gameState.ammoPacks.forEach((a, i) => {
+                if (Math.hypot(a.x - gameState.player.x, a.y - gameState.player.y) < 30) {
+                    gameState.player.ammo = Math.min(gameState.player.maxAmmo, gameState.player.ammo + 15);
+                    UI.ammo.textContent = gameState.player.ammo;
+                    createParticles(a.x, a.y, '#ff0', 10);
+                    gameState.ammoPacks.splice(i, 1);
+                    gameState.ammoPacks.push({ x: Math.random()*WORLD_SIZE, y: Math.random()*WORLD_SIZE, size: 12 });
+                }
+            });
+
+            // Camera
+            const zoom = getZoom();
+            gameState.camera.x = gameState.player.x - canvas.width / 2 / zoom;
+            gameState.camera.y = gameState.player.y - canvas.height / 2 / zoom;
+
+            // Particelle
+            gameState.particles = gameState.particles.filter(p => {
+                p.x += p.vx; p.y += p.vy; p.life--;
+                p.vy += 0.2;
+                return p.life > 0;
+            });
+        }
+
+        function getZoom() {
+            return Math.max(0.3, 1 - gameState.player.health / 300);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            const zoom = getZoom();
+            ctx.scale(zoom, zoom);
+            ctx.translate(-gameState.camera.x, -gameState.camera.y);
+
+            // Griglia
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 1 / zoom;
+            for (let x = 0; x < WORLD_SIZE; x += 100) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_SIZE); ctx.stroke();
+            }
+            for (let y = 0; y < WORLD_SIZE; y += 100) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_SIZE, y); ctx.stroke();
+            }
+
+            // Ammo packs
+            gameState.ammoPacks.forEach(a => {
+                ctx.fillStyle = '#ff0';
+                ctx.fillRect(a.x - a.size, a.y - a.size, a.size*2, a.size*2);
+                ctx.fillStyle = '#000';
+                ctx.fillRect(a.x - a.size*0.6, a.y - a.size*0.6, a.size*1.2, a.size*1.2);
+            });
+
+            // Nemici
+            gameState.enemies.forEach(e => {
+                ctx.fillStyle = e.color;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.size, 0, Math.PI*2); ctx.fill();
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / getZoom(); ctx.stroke();
+                // Barra vita
+                ctx.fillStyle = '#000'; ctx.fillRect(e.x - e.size - 2, e.y - e.size - 10, e.size*2 + 4, 6);
+                ctx.fillStyle = '#f00'; ctx.fillRect(e.x - e.size, e.y - e.size - 8, (e.health / e.maxHealth) * e.size*2, 4);
+            });
+
+            // Proiettili
+            gameState.bullets.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI*2); ctx.fill();
+            });
+
+            // Player
+            SKINS[gameState.player.skin].draw(ctx, gameState.player.x, gameState.player.y, gameState.player.size, gameState.player.angle);
+
+            // Particelle
+            gameState.particles.forEach(p => {
+                ctx.globalAlpha = p.life / 20;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+            });
+            ctx.globalAlpha = 1;
+
+            ctx.restore();
+
+            // Barra vita player
+            ctx.fillStyle = '#000'; ctx.fillRect(20, 20, 204, 24);
+            ctx.fillStyle = '#f00'; ctx.fillRect(22, 22, (gameState.player.health / gameState.player.maxHealth) * 200, 20);
+
+            if (gameState.gameOver) {
+                ctx.fillStyle = 'rgba(255,0,0,0.8)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 60px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2);
+                ctx.font = '30px Courier New';
+                ctx.fillText(`Score: ${gameState.score}`, canvas.width/2, canvas.height/2 + 50);
+                ctx.fillText('Reset tra 3s...', canvas.width/2, canvas.height/2 + 100);
+            }
+        }
+
+        function createParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                gameState.particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: (Math.random() - 0.5) * 8,
+                    life: 20,
+                    color
+                });
+            }
+        }
+
+        function gameOver() {
+            gameState.gameOver = true;
+            if (gameState.score > gameState.highScore) {
+                gameState.highScore = gameState.score;
+                localStorage.setItem('shooterHighScore', gameState.highScore);
+            }
+            setTimeout(resetGame, 3000);
+        }
+
+        function resetGame() {
+            gameState.player = { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2, size: 15, speed: 4, angle: 0, health: 100, maxHealth: 100, ammo: 30, maxAmmo: 30, skin: gameState.player.skin };
+            gameState.score = 0; gameState.time = 0; gameState.gameOver = false;
+            UI.score.textContent = 0; UI.health.textContent = 100; UI.ammo.textContent = 30;
+            init();
+        }
+
+        function gameLoop(time) {
+            const delta = time - gameState.lastTime;
+            gameState.lastTime = time;
+            update(delta);
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Input
+        document.addEventListener('keydown', e => {
+            gameState.keys[e.code] = true;
+            if (e.code >= 'Digit1' && e.code <= 'Digit5') {
+                gameState.player.skin = parseInt(e.code[5]) - 1;
+                UI.skinName.textContent = SKINS[gameState.player.skin].name;
+            }
+        });
+        document.addEventListener('keyup', e => gameState.keys[e.code] = false);
+
+        canvas.addEventListener('mousemove', e => {
+            gameState.mouse.x = e.clientX;
+            gameState.mouse.y = e.clientY;
+        });
+        canvas.addEventListener('mousedown', e => {
+            if (e.button === 0) gameState.mouse.down = true;
+        });
+        canvas.addEventListener('mouseup', e => {
+            if (e.button === 0) gameState.mouse.down = false;
+        });
+        canvas.addEventListener('click', () => {
+            if (gameState.player.ammo > 0 && !gameState.gameOver) {
+                const angle = gameState.player.angle;
+                shoot(gameState.player.x + Math.cos(angle)*20, gameState.player.y + Math.sin(angle)*20, angle, true);
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            canvas.width = Math.min(1000, window.innerWidth - 40);
+            canvas.height = Math.min(600, window.innerHeight - 200);
+        });
+
+        // Init
+        window.onload = () => {
+            canvas.width = Math.min(1000, window.innerWidth - 40);
+            canvas.height = Math.min(600, window.innerHeight - 200);
+            init();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
